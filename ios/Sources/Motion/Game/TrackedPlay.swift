@@ -8,10 +8,17 @@ struct TrackedPlay {
     private var previous: TimeInterval?
     private var elapsed: TimeInterval = 0
 
-    mutating func start() {
-        guard !active else { return }
-        self = TrackedPlay()
-        active = true
+    mutating func handle(_ event: GameEvent) {
+        switch event {
+        case .gameStart:
+            active = true
+        case .ready, .gameOver, .restart:
+            // Every bridge replay emits restart then gameStart. Only gameStart
+            // begins counting, and a duplicate start preserves the current timer.
+            self = TrackedPlay()
+        case .score:
+            break
+        }
     }
 
     mutating func interrupt() {
@@ -36,20 +43,26 @@ struct PlayDays: Codable {
     private(set) var version = 1
     private(set) var counts: [String: Int] = [:]
 
-    static func record() {
+    private static var eligible: Bool {
         #if os(iOS) && !targetEnvironment(simulator) && !DEBUG
-            guard GameConfig.source == .bundled else { return }
-            let date = Date()
-            queue.async {
-                do {
-                    let directory = try FileManager.default.url(
-                        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                    try append(in: directory, date: date)
-                } catch {
-                    // A missing measurement must never interrupt the game.
-                }
-            }
+            return GameConfig.source == .bundled
+        #else
+            return false
         #endif
+    }
+
+    static func record() {
+        guard eligible else { return }
+        let date = Date()
+        queue.async {
+            do {
+                let directory = try FileManager.default.url(
+                    for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                try append(in: directory, date: date)
+            } catch {
+                // A missing measurement must never interrupt the game.
+            }
+        }
     }
 
     private static let queue = DispatchQueue(label: "motion.tracked-play", qos: .utility)

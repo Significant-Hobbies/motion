@@ -8,15 +8,32 @@ struct TrackedPlayTests {
         var play = TrackedPlay()
         func input(_ time: TimeInterval) -> Bool { play.input(at: time) }
         for i in 0...400 { #expect(!input(Double(i) / 8)) }
-        play.start()
+        play.handle(.gameStart)
         for i in 0...120 { #expect(!input(Double(i) / 8)) }
         play.interrupt()
         #expect(!input(15.125))
         #expect(!input(900))
         for i in 1...119 { #expect(!input(900 + Double(i) / 8)) }
         #expect(input(915))
-        play.start()
+        play.handle(.gameStart)
         for i in 0...400 { #expect(!input(915 + Double(i) / 8)) }
+    }
+
+    @Test func webLifecycleRequiresANewStartAfterAbortOrReplay() {
+        var play = TrackedPlay()
+        func thirtySeconds() -> Int {
+            (0...240).filter { play.input(at: Double($0) / 8) }.count
+        }
+        for end in [GameEvent.restart, .gameOver(resultJSON: nil), .ready] {
+            play.handle(.gameStart)
+            play.handle(end)
+            #expect(thirtySeconds() == 0)
+            play.handle(.gameStart)
+            #expect(thirtySeconds() == 1)
+            play.handle(.score(12))
+            play.handle(.gameStart)
+            #expect(thirtySeconds() == 0)
+        }
     }
 
     @Test func privateDailyCountsExpireAtIndiaMidnight() throws {

@@ -144,27 +144,25 @@ final class PoseBridge {
 
     /// Route a `GameEvent` from the webview. Wired by the game view's `onEvent` closure.
     func handle(event: GameEvent) {
+        trackedPlay.handle(event)
         switch event {
         case .ready:
             // Web canvas is up and the bridge global exists — begin the game. The phone
             // has already passed its own readiness/calibration gate before we got here.
             coordinator?.start()
         case .gameStart:
-            trackedPlay.start()
             isPlaying = true
             // Start ReplayKit capture IF the user armed recording. No-op otherwise.
             recorder.gameDidStart()
         case .score(let value):
             lastScore = value
         case .gameOver(let resultJSON):
-            trackedPlay = TrackedPlay()
             isPlaying = false
             lastResultJSON = resultJSON
             // Stop + save the screen recording (whole screen = game + camera inset).
             recorder.gameDidEnd()
         case .restart:
-            trackedPlay = TrackedPlay()
-            // A replay is starting; treat like a fresh play for recording purposes.
+            // Update the UI immediately. The SDK emits gameStart next to arm the timer.
             isPlaying = true
         }
     }
