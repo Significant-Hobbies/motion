@@ -57,6 +57,7 @@ final class PoseBridge {
     /// Max pose push rate. The pipeline runs ~20 Hz; this caps a faster source at 30 Hz.
     private let minPushInterval: TimeInterval = 1.0 / 30.0
     private var lastPushTime: TimeInterval = 0
+    @ObservationIgnored private var trackedPlay = TrackedPlay()
     private var poseSeq = 0
     /// Only push `setTracking` when the state actually changes.
     private var lastSentTracking: TrackingState?
@@ -68,6 +69,7 @@ final class PoseBridge {
     /// Bind the live webview coordinator. Called by the game view once the WKWebView is up.
     /// Idempotent; resets per-session send state so a fresh game starts clean.
     func attach(coordinator: GameWebView.Coordinator) {
+        trackedPlay = TrackedPlay()
         self.coordinator = coordinator
         poseSeq = 0
         lastPushTime = 0
@@ -76,6 +78,7 @@ final class PoseBridge {
 
     /// Detach when leaving the game (webview torn down). Stops further pushes.
     func detach() {
+        trackedPlay = TrackedPlay()
         coordinator = nil
     }
 
@@ -103,7 +106,10 @@ final class PoseBridge {
         }
 
         // Only stream pose while tracking is usable and we actually have joints.
-        guard tracking == .ok, let joints else { return }
+        guard tracking == .ok, let joints else {
+            trackedPlay.interrupt()
+            return
+        }
 
         // Throttle to <= 30 Hz.
         let now = ProcessInfo.processInfo.systemUptime
@@ -124,6 +130,7 @@ final class PoseBridge {
         // JSON.parses string payloads). Encoding our fixed shape never fails in practice.
         guard let json = try? WireCoder.encodeToString(packet) else { return }
         coordinator.pushPose(jsonString: json)
+        if trackedPlay.input(at: now) { PlayDays.record() }
     }
 
     // MARK: - Calibration
@@ -137,6 +144,7 @@ final class PoseBridge {
 
     /// Route a `GameEvent` from the webview. Wired by the game view's `onEvent` closure.
     func handle(event: GameEvent) {
+        trackedPlay.handle(event)
         switch event {
         case .ready:
             // Web canvas is up and the bridge global exists — begin the game. The phone
@@ -154,7 +162,7 @@ final class PoseBridge {
             // Stop + save the screen recording (whole screen = game + camera inset).
             recorder.gameDidEnd()
         case .restart:
-            // A replay is starting; treat like a fresh play for recording purposes.
+            // Update the UI immediately. The SDK emits gameStart next to arm the timer.
             isPlaying = true
         }
     }
