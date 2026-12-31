@@ -1,0 +1,42 @@
+import Foundation
+import Testing
+
+@testable import Motion
+
+struct TrackedPlayTests {
+    @Test func onlyActiveFramesCountOncePerSession() {
+        var play = TrackedPlay()
+        func input(_ time: TimeInterval) -> Bool { play.input(at: time) }
+        for i in 0...400 { #expect(!input(Double(i) / 8)) }
+        play.start()
+        for i in 0...120 { #expect(!input(Double(i) / 8)) }
+        play.interrupt()
+        #expect(!input(15.125))
+        #expect(!input(900))
+        for i in 1...119 { #expect(!input(900 + Double(i) / 8)) }
+        #expect(input(915))
+        play.start()
+        for i in 0...400 { #expect(!input(915 + Double(i) / 8)) }
+    }
+
+    @Test func privateDailyCountsExpireAtIndiaMidnight() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("TrackedPlay/days.json")
+        func record(_ day: Int, offset: Double = 0) throws {
+            let date = Date(timeIntervalSince1970: Double(day * 86400 - 19800) + offset)
+            try PlayDays.append(in: dir, date: date)
+        }
+        try record(20000, offset: -1)
+        try record(20000)
+        try record(20000, offset: 300)
+        try record(20030)
+        let data = try Data(contentsOf: file)
+        let totals = try JSONDecoder().decode(PlayDays.self, from: data)
+        #expect(totals.counts == ["20000": 2, "20030": 1])
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(fields.keys) == ["version", "counts"])
+        #expect(throws: CocoaError.self) { try record(20000) }
+        #expect(try Data(contentsOf: file) == data)
+    }
+}

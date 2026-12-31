@@ -57,6 +57,7 @@ final class PoseBridge {
     /// Max pose push rate. The pipeline runs ~20 Hz; this caps a faster source at 30 Hz.
     private let minPushInterval: TimeInterval = 1.0 / 30.0
     private var lastPushTime: TimeInterval = 0
+    @ObservationIgnored private var trackedPlay = TrackedPlay()
     private var poseSeq = 0
     /// Only push `setTracking` when the state actually changes.
     private var lastSentTracking: TrackingState?
@@ -68,6 +69,7 @@ final class PoseBridge {
     /// Bind the live webview coordinator. Called by the game view once the WKWebView is up.
     /// Idempotent; resets per-session send state so a fresh game starts clean.
     func attach(coordinator: GameWebView.Coordinator) {
+        trackedPlay = TrackedPlay()
         self.coordinator = coordinator
         poseSeq = 0
         lastPushTime = 0
@@ -76,6 +78,7 @@ final class PoseBridge {
 
     /// Detach when leaving the game (webview torn down). Stops further pushes.
     func detach() {
+        trackedPlay = TrackedPlay()
         coordinator = nil
     }
 
@@ -103,7 +106,10 @@ final class PoseBridge {
         }
 
         // Only stream pose while tracking is usable and we actually have joints.
-        guard tracking == .ok, let joints else { return }
+        guard tracking == .ok, let joints else {
+            trackedPlay.interrupt()
+            return
+        }
 
         // Throttle to <= 30 Hz.
         let now = ProcessInfo.processInfo.systemUptime
@@ -124,6 +130,7 @@ final class PoseBridge {
         // JSON.parses string payloads). Encoding our fixed shape never fails in practice.
         guard let json = try? WireCoder.encodeToString(packet) else { return }
         coordinator.pushPose(jsonString: json)
+        if trackedPlay.input(at: now) { PlayDays.record() }
     }
 
     // MARK: - Calibration
@@ -143,17 +150,20 @@ final class PoseBridge {
             // has already passed its own readiness/calibration gate before we got here.
             coordinator?.start()
         case .gameStart:
+            trackedPlay.start()
             isPlaying = true
             // Start ReplayKit capture IF the user armed recording. No-op otherwise.
             recorder.gameDidStart()
         case .score(let value):
             lastScore = value
         case .gameOver(let resultJSON):
+            trackedPlay = TrackedPlay()
             isPlaying = false
             lastResultJSON = resultJSON
             // Stop + save the screen recording (whole screen = game + camera inset).
             recorder.gameDidEnd()
         case .restart:
+            trackedPlay = TrackedPlay()
             // A replay is starting; treat like a fresh play for recording purposes.
             isPlaying = true
         }
