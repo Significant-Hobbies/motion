@@ -55,5 +55,13 @@ struct TrackedPlayTests {
         #expect(Set(fields.keys) == ["version", "counts"])
         #expect(throws: CocoaError.self) { try record(20000) }
         #expect(try Data(contentsOf: file) == data)
+
+        let saturated = Data(#"{"version":1,"counts":{"20030":2881}}"#.utf8)
+        try saturated.write(to: file)
+        try record(20030)
+        #expect(try Data(contentsOf: file) == saturated)
+        try record(20031)
+        let next = try JSONDecoder().decode(PlayDays.self, from: Data(contentsOf: file))
+        #expect(next.counts == ["20030": 2881, "20031": 1])
     }
 }

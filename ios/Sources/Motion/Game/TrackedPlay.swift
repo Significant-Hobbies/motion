@@ -86,7 +86,10 @@ struct PlayDays: Codable {
             })
         else { throw CocoaError(.fileReadCorruptFile) }
         days.counts = days.counts.filter { (Int($0.key) ?? 0) >= today - 30 }
-        days.counts[String(today), default: 0] += 1
+        let key = String(today)
+        let count = days.counts[key] ?? 0
+        guard count < 2881 else { return }
+        days.counts[key] = count + 1
         try JSONEncoder().encode(days).write(to: file, options: [.atomic, .completeFileProtection])
     }
 }
